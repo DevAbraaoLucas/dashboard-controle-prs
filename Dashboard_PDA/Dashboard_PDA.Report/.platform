@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "Dashboard_PDA"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "aa70de38-7f5c-4901-9a63-f5d59b525b3b"
+  }
+}

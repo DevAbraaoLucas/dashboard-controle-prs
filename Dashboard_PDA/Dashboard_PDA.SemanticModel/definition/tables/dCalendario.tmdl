@@ -1,0 +1,85 @@
+/// Calendário gerado a partir das datas de abertura e conclusão. Relacionado a fPRs[DataAbertura] (ativo) e fPRs[DataConclusao] (inativo).
+table dCalendario
+	dataCategory: Time
+
+	column Data
+		dataType: dateTime
+		isKey
+		formatString: dd/mm/yyyy
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Data]
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Ano
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Ano]
+
+	column MesNumero
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [MesNumero]
+
+	column AnoMesOrdem
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [AnoMesOrdem]
+
+	/// Rótulo do mês, ex.: jan/26.
+	column MesAno
+		dataType: string
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [MesAno]
+		sortByColumn: AnoMesOrdem
+
+	column InicioMes
+		dataType: dateTime
+		formatString: dd/mm/yyyy
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [InicioMes]
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	/// "Sim" para os 12 últimos meses com movimentação na base (usado no gráfico de tendência).
+	column NoPeriodoTendencia
+		dataType: string
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [NoPeriodoTendencia]
+
+	partition dCalendario = calculated
+		mode: import
+		source =
+				VAR _DataMin = MIN ( fPRs[DataAbertura] )
+				VAR _DataMax = MAX ( MAX ( fPRs[DataAbertura] ), MAX ( fPRs[DataConclusao] ) )
+				VAR _Fim = COALESCE ( _DataMax, TODAY () )
+				VAR _Inicio = COALESCE ( _DataMin, _Fim )
+				VAR _FimTendencia = EOMONTH ( _Fim, 0 )
+				VAR _InicioTendencia = EOMONTH ( _Fim, -12 ) + 1
+				VAR _Datas =
+					SELECTCOLUMNS (
+						CALENDAR ( DATE ( YEAR ( _Inicio ), 1, 1 ), DATE ( YEAR ( _Fim ), 12, 31 ) ),
+						"Data", [Date]
+					)
+				RETURN
+					ADDCOLUMNS (
+						_Datas,
+						"Ano", YEAR ( [Data] ),
+						"MesNumero", MONTH ( [Data] ),
+						"AnoMesOrdem", YEAR ( [Data] ) * 100 + MONTH ( [Data] ),
+						"MesAno", FORMAT ( [Data], "mmm/yy", "pt-BR" ),
+						"InicioMes", DATE ( YEAR ( [Data] ), MONTH ( [Data] ), 1 ),
+						"NoPeriodoTendencia", IF ( [Data] >= _InicioTendencia && [Data] <= _FimTendencia, "Sim", "Não" )
+					)

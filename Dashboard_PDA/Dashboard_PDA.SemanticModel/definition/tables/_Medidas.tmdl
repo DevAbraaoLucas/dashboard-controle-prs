@@ -1,0 +1,252 @@
+/// Tabela de medidas do painel. As colunas ocultas guardam a data de referência e o momento da carga.
+table _Medidas
+
+	/// Quantidade de PRs no contexto atual (PRs com GrupoStatus = DESCONSIDERAR já foram removidas no Power Query).
+	measure 'Total de PRs' = COUNTROWS ( fPRs )
+		formatString: #,0
+		displayFolder: 1. Contagens
+
+	/// PRs ainda não concluídas (inclui pausadas e não classificadas).
+	measure 'PRs Abertas' = CALCULATE ( COUNTROWS ( fPRs ), KEEPFILTERS ( fPRs[SituacaoGeral] = "Aberta" ) )
+		formatString: #,0
+		displayFolder: 1. Contagens
+
+	measure 'PRs Concluídas' = CALCULATE ( COUNTROWS ( fPRs ), KEEPFILTERS ( fPRs[SituacaoGeral] = "Concluída" ) )
+		formatString: #,0
+		displayFolder: 1. Contagens
+
+	/// PRs abertas em situação de gargalo (ContaComoGargalo = Sim: aprovação, comprador ou fornecedor) e com dias em aberto nas faixas de nível ATENCAO ou CRITICO.
+	measure 'PRs com Gargalo' =
+			CALCULATE (
+				[PRs Abertas],
+				KEEPFILTERS ( fPRs[ContaComoGargalo] = "Sim" ),
+				KEEPFILTERS ( fPRs[NivelAlerta] IN { "ATENCAO", "CRITICO" } )
+			)
+		formatString: #,0
+		displayFolder: 1. Contagens
+
+	measure 'PRs com Gargalo Crítico' =
+			CALCULATE (
+				[PRs Abertas],
+				KEEPFILTERS ( fPRs[ContaComoGargalo] = "Sim" ),
+				KEEPFILTERS ( fPRs[NivelAlerta] = "CRITICO" )
+			)
+		formatString: #,0
+		displayFolder: 1. Contagens
+
+	measure 'PRs Em Pausa' = CALCULATE ( [PRs Abertas], KEEPFILTERS ( fPRs[CodigoSituacao] = "PAUSA" ) )
+		formatString: #,0
+		displayFolder: 1. Contagens
+
+	/// PRs abertas sem informação suficiente para identificar o gargalo. Indicador de qualidade da base.
+	measure 'PRs Não Classificadas' = CALCULATE ( [PRs Abertas], KEEPFILTERS ( fPRs[CodigoSituacao] = "NAO_CLASSIFICADA" ) )
+		formatString: #,0
+		displayFolder: 1. Contagens
+
+	measure 'Abertas - Dentro da referência' = CALCULATE ( [PRs Abertas], KEEPFILTERS ( fPRs[NivelAlerta] = "NORMAL" ) )
+		formatString: #,0
+		displayFolder: 1. Contagens\Por nível de alerta
+
+	measure 'Abertas - Atenção' = CALCULATE ( [PRs Abertas], KEEPFILTERS ( fPRs[NivelAlerta] = "ATENCAO" ) )
+		formatString: #,0
+		displayFolder: 1. Contagens\Por nível de alerta
+
+	measure 'Abertas - Crítico' = CALCULATE ( [PRs Abertas], KEEPFILTERS ( fPRs[NivelAlerta] = "CRITICO" ) )
+		formatString: #,0
+		displayFolder: 1. Contagens\Por nível de alerta
+
+	measure '% Abertas' = DIVIDE ( [PRs Abertas], [Total de PRs] )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: 2. Percentuais
+
+	measure '% Concluídas' = DIVIDE ( [PRs Concluídas], [Total de PRs] )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: 2. Percentuais
+
+	measure '% Gargalo sobre Abertas' = DIVIDE ( [PRs com Gargalo], [PRs Abertas] )
+		formatString: 0.0%;-0.0%;0.0%
+		displayFolder: 2. Percentuais
+
+	/// Média de dias em aberto considerando SOMENTE PRs ainda abertas (até a data de referência). Não confundir com o tempo até conclusão.
+	measure 'Tempo Médio em Aberto (dias)' = AVERAGE ( fPRs[DiasEmAberto] )
+		formatString: #,0.0
+		displayFolder: 3. Tempo
+
+	/// Média de dias entre abertura e conclusão, considerando SOMENTE PRs concluídas com DataConclusao preenchida.
+	measure 'Tempo Médio até Conclusão (dias)' = AVERAGE ( fPRs[DiasAteConclusao] )
+		formatString: #,0.0
+		displayFolder: 3. Tempo
+
+	measure 'Maior Tempo em Aberto (dias)' = MAX ( fPRs[DiasEmAberto] )
+		formatString: #,0
+		displayFolder: 3. Tempo
+
+	/// Média de dias desde a última movimentação das PRs abertas.
+	measure 'Tempo Médio sem Atualização (dias)' = AVERAGE ( fPRs[DiasSemAtualizacao] )
+		formatString: #,0.0
+		displayFolder: 3. Tempo
+
+	/// PRs abertas no período (eixo de tempo = data de abertura).
+	measure 'Entradas de PRs' = [Total de PRs]
+		formatString: #,0
+		displayFolder: 4. Tendência
+
+	/// PRs concluídas no período (eixo de tempo = data de conclusão, via relacionamento inativo).
+	measure 'Conclusões de PRs' =
+			CALCULATE (
+				COUNTROWS ( fPRs ),
+				USERELATIONSHIP ( fPRs[DataConclusao], dCalendario[Data] )
+			)
+		formatString: #,0
+		displayFolder: 4. Tendência
+
+	measure 'Card - Total de PRs' = COALESCE ( [Total de PRs], 0 )
+		formatString: #,0
+		displayFolder: 5. Cards
+
+	measure 'Card - PRs Abertas' = COALESCE ( [PRs Abertas], 0 )
+		formatString: #,0
+		displayFolder: 5. Cards
+
+	measure 'Card - PRs Concluídas' = COALESCE ( [PRs Concluídas], 0 )
+		formatString: #,0
+		displayFolder: 5. Cards
+
+	measure 'Card - Tempo Médio em Aberto' =
+			VAR _Media = [Tempo Médio em Aberto (dias)]
+			RETURN
+				IF ( ISBLANK ( _Media ), "—", FORMAT ( _Media, "#,0" ) & " dias" )
+		displayFolder: 5. Cards
+
+	measure 'Card - PRs com Gargalo' = COALESCE ( [PRs com Gargalo], 0 )
+		formatString: #,0
+		displayFolder: 5. Cards
+
+	measure 'Card - Sub Total' =
+			VAR _Ini = MIN ( fPRs[DataAbertura] )
+			VAR _Fim = MAX ( fPRs[DataAbertura] )
+			RETURN
+				IF (
+					ISBLANK ( _Ini ),
+					"Nenhuma PR no filtro atual",
+					"Abertura de " & FORMAT ( _Ini, "dd/mm/yy" ) & " a " & FORMAT ( _Fim, "dd/mm/yy" )
+				)
+		displayFolder: 5. Cards
+
+	measure 'Card - Sub Abertas' =
+			VAR _NaoClass = COALESCE ( [PRs Não Classificadas], 0 )
+			RETURN
+				FORMAT ( COALESCE ( [% Abertas], 0 ), "0%" ) & " do total"
+					& IF ( _NaoClass > 0, " · " & _NaoClass & " a revisar", "" )
+		displayFolder: 5. Cards
+
+	measure 'Card - Sub Concluídas' =
+			VAR _Tempo = [Tempo Médio até Conclusão (dias)]
+			RETURN
+				FORMAT ( COALESCE ( [% Concluídas], 0 ), "0%" ) & " do total"
+					& IF ( ISBLANK ( _Tempo ), "", " · média até concluir: " & FORMAT ( _Tempo, "#,0" ) & " dias" )
+		displayFolder: 5. Cards
+
+	measure 'Card - Sub Tempo Aberto' =
+			VAR _Maior = [Maior Tempo em Aberto (dias)]
+			RETURN
+				IF ( ISBLANK ( _Maior ), "Sem PRs abertas", "Só PRs abertas · mais antiga: " & FORMAT ( _Maior, "#,0" ) & " dias" )
+		displayFolder: 5. Cards
+
+	measure 'Card - Sub Gargalo' =
+			FORMAT ( COALESCE ( [% Gargalo sobre Abertas], 0 ), "0%" ) & " das abertas · "
+				& COALESCE ( [PRs com Gargalo Crítico], 0 ) & " em nível crítico"
+		displayFolder: 5. Cards
+
+	/// Maior DataUltimaAtualizacao da base, independente dos filtros.
+	measure 'Texto Última Atualização' =
+			VAR _UltimaMov = CALCULATE ( MAX ( fPRs[DataUltimaAtualizacao] ), REMOVEFILTERS () )
+			VAR _Carga = MAX ( _Medidas[AtualizadoEm] )
+			RETURN
+				"Base atualizada em "
+					& IF ( ISBLANK ( _UltimaMov ), FORMAT ( _Carga, "dd/mm/yyyy" ), FORMAT ( _UltimaMov, "dd/mm/yyyy" ) )
+		displayFolder: 6. Cabeçalho
+
+	measure 'Texto Referência de Cálculo' =
+			"Dias calculados até " & FORMAT ( MAX ( _Medidas[DataReferencia] ), "dd/mm/yyyy" )
+				& " · carga " & FORMAT ( MAX ( _Medidas[AtualizadoEm] ), "dd/mm/yyyy hh:mm" )
+		displayFolder: 6. Cabeçalho
+
+	/// Cor das barras por nível de alerta (faixa de dias).
+	measure 'Cor - Nível de Alerta' =
+			SWITCH (
+				SELECTEDVALUE ( fPRs[NivelAlerta] ),
+				"CRITICO", "#B94A32",
+				"ATENCAO", "#E87524",
+				"#C9C5B9"
+			)
+		displayFolder: 7. Formatação
+
+	/// Cor das barras por situação: laranja = gargalo ativo; oliva = pausa; cinza = não classificada; verde = concluída.
+	measure 'Cor - Situação' =
+			SWITCH (
+				SELECTEDVALUE ( fPRs[CodigoSituacao] ),
+				"PAUSA", "#858477",
+				"NAO_CLASSIFICADA", "#C9C5B9",
+				"CONCLUIDA", "#4F7D5C",
+				"#E87524"
+			)
+		displayFolder: 7. Formatação
+
+	measure 'Cor - Fundo Dias' =
+			SWITCH (
+				SELECTEDVALUE ( fPRs[NivelAlerta] ),
+				"CRITICO", "#F6DDD6",
+				"ATENCAO", "#FCEADB",
+				"#FFFFFF"
+			)
+		displayFolder: 7. Formatação
+
+	measure 'Cor - Texto Dias' =
+			SWITCH (
+				SELECTEDVALUE ( fPRs[NivelAlerta] ),
+				"CRITICO", "#8E3523",
+				"ATENCAO", "#8F4511",
+				"#343638"
+			)
+		displayFolder: 7. Formatação
+
+	measure 'Cor - Texto Situação' =
+			SWITCH (
+				SELECTEDVALUE ( fPRs[CodigoSituacao] ),
+				"CONCLUIDA", "#3E6B4B",
+				"PAUSA", "#62615A",
+				"NAO_CLASSIFICADA", "#6E6B62",
+				"#A44E12"
+			)
+		displayFolder: 7. Formatação
+
+	column DataReferencia
+		dataType: dateTime
+		isHidden
+		formatString: dd/mm/yyyy
+		summarizeBy: none
+		sourceColumn: DataReferencia
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column AtualizadoEm
+		dataType: dateTime
+		isHidden
+		formatString: dd/mm/yyyy hh:mm
+		summarizeBy: none
+		sourceColumn: AtualizadoEm
+
+	partition _Medidas = m
+		mode: import
+		queryGroup: '4. Tabelas do Modelo'
+		source =
+				let
+					Fonte = #table(
+						type table [DataReferencia = date, AtualizadoEm = datetime],
+						{{DataReferenciaCalculo, DateTime.LocalNow()}}
+					)
+				in
+					Fonte
+
+	annotation PBI_ResultType = Table

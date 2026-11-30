@@ -1,0 +1,200 @@
+/// Caminho COMPLETO do arquivo Excel com a tabela tblPRs (e as tabelas de configuração). Para trocar a base fictícia pela real, altere somente este parâmetro.
+expression CaminhoArquivoBase = "C:\Dashboard_PDA\Base_PRs_Demo.xlsx" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	queryGroup: '1. Parametros'
+
+	annotation PBI_ResultType = Text
+
+/// Opcional. Data usada para calcular os dias em aberto, no formato AAAA-MM-DD (ex.: 2026-11-30). Vazio = data do dia da atualização.
+expression DataReferencia = "" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=false]
+	queryGroup: '1. Parametros'
+
+	annotation PBI_ResultType = Text
+
+/// Pasta de trabalho Excel informada em CaminhoArquivoBase. Ponto único de conexão com a fonte.
+expression ArquivoBase =
+		let
+			Fonte = Excel.Workbook(File.Contents(CaminhoArquivoBase), null, true)
+		in
+			Fonte
+	queryGroup: '3. Funcoes e Auxiliares'
+
+	annotation PBI_ResultType = Table
+
+/// Remove espaços e caracteres invisíveis; texto vazio vira nulo.
+expression fnLimparTexto =
+		(valor as any) as nullable text =>
+			if valor = null then null
+			else
+				let
+					Texto = Text.Trim(Text.Clean(Text.From(valor)))
+				in
+					if Texto = "" then null else Texto
+	queryGroup: '3. Funcoes e Auxiliares'
+
+	annotation PBI_ResultType = Function
+
+/// Chave de comparação: texto limpo em MAIÚSCULAS. Torna as regras insensíveis a maiúsculas/minúsculas e espaços extras.
+expression fnChave =
+		(valor as any) as nullable text =>
+			let
+				Texto = fnLimparTexto(valor)
+			in
+				if Texto = null then null else Text.Upper(Texto)
+	queryGroup: '3. Funcoes e Auxiliares'
+
+	annotation PBI_ResultType = Function
+
+/// Converte datas do Excel (data, número serial ou texto dd/mm/aaaa). Valores inválidos viram nulo.
+expression fnParaData =
+		(valor as any) as nullable date =>
+			if valor = null then null
+			else if valor is text and Text.Trim(valor) = "" then null
+			else try Date.From(valor, "pt-BR") otherwise null
+	queryGroup: '3. Funcoes e Auxiliares'
+
+	annotation PBI_ResultType = Function
+
+/// REGRA CENTRAL DE CLASSIFICAÇÃO (IF/ELSE em ordem de prioridade). Único lugar onde a lógica é definida. Retorna um código: CONCLUIDA, PAUSA, APROVACAO, COMPRADOR, FORNECEDOR ou NAO_CLASSIFICADA. Os rótulos exibidos vêm de tblCfgSituacoes.
+expression fnClassificarPR =
+		(
+			GrupoStatus as nullable text,
+			CategoriaEtapa as nullable text,
+			CategoriaResponsavel as nullable text,
+			DataConclusao as nullable date,
+			ChaveResponsavel as nullable text,
+			ChaveFornecedor as nullable text
+		) as text =>
+			let
+				Gargalos = {"APROVACAO", "COMPRADOR", "FORNECEDOR"},
+				Codigo =
+					// 1. Concluída: status, etapa ou data de conclusão indicam encerramento
+					if GrupoStatus = "CONCLUIDA" or CategoriaEtapa = "CONCLUIDA" or DataConclusao <> null then "CONCLUIDA"
+					// 2. Em pausa: status ou etapa indicam suspensão
+					else if GrupoStatus = "PAUSA" or CategoriaEtapa = "PAUSA" then "PAUSA"
+					// 3. Gargalo pela ETAPA atual (fonte principal)
+					else if List.Contains(Gargalos, CategoriaEtapa) then CategoriaEtapa
+					// 4. Regra reserva: gargalo pelo RESPONSÁVEL atual (tblCfgResponsaveis)
+					else if List.Contains(Gargalos, CategoriaResponsavel) then CategoriaResponsavel
+					// 5. Regra reserva: responsável atual é o próprio fornecedor da PR
+					else if ChaveResponsavel <> null and ChaveResponsavel = ChaveFornecedor then "FORNECEDOR"
+					// 6. Informação insuficiente
+					else "NAO_CLASSIFICADA"
+			in
+				Codigo
+	queryGroup: '3. Funcoes e Auxiliares'
+
+	annotation PBI_ResultType = Function
+
+/// Data efetivamente usada no cálculo de dias (parâmetro DataReferencia ou hoje).
+expression DataReferenciaCalculo =
+		let
+			Texto = if DataReferencia = null then "" else Text.Trim(DataReferencia),
+			Data =
+				if Texto = "" then Date.From(DateTime.LocalNow())
+				else try Date.FromText(Texto, [Format = "yyyy-MM-dd", Culture = "en-US"])
+					 otherwise Date.From(Texto, "pt-BR")
+		in
+			Data
+	queryGroup: '3. Funcoes e Auxiliares'
+
+	annotation PBI_ResultType = Date
+
+/// Apelidos de cabeçalho (tblCfgColunas): permite ler bases com nomes de coluna diferentes do padrão.
+expression cfgColunas =
+		let
+			Origem = ArquivoBase{[Item = "tblCfgColunas", Kind = "Table"]}[Data],
+			Limpo = Table.TransformColumns(
+				Origem,
+				{{"ColunaNaBase", fnLimparTexto, type nullable text}, {"ColunaPadrao", fnLimparTexto, type nullable text}}
+			),
+			Validos = Table.SelectRows(Limpo, each [ColunaNaBase] <> null and [ColunaPadrao] <> null)
+		in
+			Validos
+	queryGroup: '2. Configuracoes'
+
+	annotation PBI_ResultType = Table
+
+/// Status -> GrupoStatus (ABERTA, PAUSA, CONCLUIDA, DESCONSIDERAR). Fonte: tblCfgStatus.
+expression cfgStatus =
+		let
+			Origem = ArquivoBase{[Item = "tblCfgStatus", Kind = "Table"]}[Data],
+			ComChave = Table.AddColumn(Origem, "Chave", each fnChave([Status]), type nullable text),
+			Grupo = Table.TransformColumns(ComChave, {{"GrupoStatus", fnChave, type nullable text}}),
+			Validos = Table.SelectRows(Grupo, each [Chave] <> null),
+			Resultado = Table.Distinct(Table.SelectColumns(Validos, {"Chave", "GrupoStatus"}), {"Chave"})
+		in
+			Resultado
+	queryGroup: '2. Configuracoes'
+
+	annotation PBI_ResultType = Table
+
+/// EtapaAtual -> Categoria do gargalo (APROVACAO, COMPRADOR, FORNECEDOR, PAUSA, CONCLUIDA). Fonte: tblCfgEtapas.
+expression cfgEtapas =
+		let
+			Origem = ArquivoBase{[Item = "tblCfgEtapas", Kind = "Table"]}[Data],
+			ComChave = Table.AddColumn(Origem, "Chave", each fnChave([EtapaAtual]), type nullable text),
+			Categoria = Table.TransformColumns(ComChave, {{"Categoria", fnChave, type nullable text}}),
+			Validos = Table.SelectRows(Categoria, each [Chave] <> null),
+			Resultado = Table.Distinct(Table.SelectColumns(Validos, {"Chave", "Categoria"}), {"Chave"})
+		in
+			Resultado
+	queryGroup: '2. Configuracoes'
+
+	annotation PBI_ResultType = Table
+
+/// ResponsavelAtual -> Categoria (regra reserva quando a etapa não identifica o gargalo). Fonte: tblCfgResponsaveis.
+expression cfgResponsaveis =
+		let
+			Origem = ArquivoBase{[Item = "tblCfgResponsaveis", Kind = "Table"]}[Data],
+			ComChave = Table.AddColumn(Origem, "Chave", each fnChave([ResponsavelAtual]), type nullable text),
+			Categoria = Table.TransformColumns(ComChave, {{"Categoria", fnChave, type nullable text}}),
+			Validos = Table.SelectRows(Categoria, each [Chave] <> null),
+			Resultado = Table.Distinct(Table.SelectColumns(Validos, {"Chave", "Categoria"}), {"Chave"})
+		in
+			Resultado
+	queryGroup: '2. Configuracoes'
+
+	annotation PBI_ResultType = Table
+
+/// Código da situação -> rótulo exibido, ordem e se conta como gargalo. Fonte: tblCfgSituacoes.
+expression cfgSituacoes =
+		let
+			Origem = ArquivoBase{[Item = "tblCfgSituacoes", Kind = "Table"]}[Data],
+			Limpo = Table.TransformColumns(
+				Origem,
+				{
+					{"Codigo", fnChave, type nullable text},
+					{"Situacao", fnLimparTexto, type nullable text},
+					{"Ordem", each try Int64.From(_) otherwise null, Int64.Type},
+					{"ContaComoGargalo", each if fnChave(_) = "SIM" then "Sim" else "Não", type text}
+				}
+			),
+			Validos = Table.SelectRows(Limpo, each [Codigo] <> null),
+			Resultado = Table.Distinct(Validos, {"Codigo"})
+		in
+			Resultado
+	queryGroup: '2. Configuracoes'
+
+	annotation PBI_ResultType = Table
+
+/// Faixas de dias em aberto (valores de EXEMPLO, não são SLA oficial). Fonte: tblCfgFaixasDias.
+expression cfgFaixasDias =
+		let
+			Origem = ArquivoBase{[Item = "tblCfgFaixasDias", Kind = "Table"]}[Data],
+			Limpo = Table.TransformColumns(
+				Origem,
+				{
+					{"Faixa", fnLimparTexto, type nullable text},
+					{"DiasMin", each try Int64.From(_) otherwise null, Int64.Type},
+					{"DiasMax", each try Int64.From(_) otherwise null, Int64.Type},
+					{"Ordem", each try Int64.From(_) otherwise null, Int64.Type},
+					{"Nivel", fnChave, type nullable text}
+				}
+			),
+			Validos = Table.SelectRows(Limpo, each [Faixa] <> null and [DiasMin] <> null),
+			Ordenado = Table.Sort(Validos, {{"DiasMin", Order.Ascending}})
+		in
+			Table.Buffer(Ordenado)
+	queryGroup: '2. Configuracoes'
+
+	annotation PBI_ResultType = Table

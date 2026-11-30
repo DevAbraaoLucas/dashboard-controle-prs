@@ -1,0 +1,8 @@
+relationship rel_fPRs_DataAbertura
+	fromColumn: fPRs.DataAbertura
+	toColumn: dCalendario.Data
+
+relationship rel_fPRs_DataConclusao
+	isActive: false
+	fromColumn: fPRs.DataConclusao
+	toColumn: dCalendario.Data

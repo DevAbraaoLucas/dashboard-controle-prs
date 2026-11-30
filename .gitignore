@@ -1,0 +1,11 @@
+# Power BI Desktop - arquivos locais e cache de dados (não versionar)
+**/.pbi/localSettings.json
+**/.pbi/cache.abf
+*.pbix.bak
+
+# Python
+__pycache__/
+*.pyc
+
+# Excel - arquivos temporários de bloqueio
+~$*.xlsx

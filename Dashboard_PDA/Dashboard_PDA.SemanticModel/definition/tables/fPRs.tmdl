@@ -1,0 +1,290 @@
+/// Tabela fato: uma linha por Purchase Requisition, já classificada. Origem: tblPRs (arquivo em CaminhoArquivoBase). PRs com GrupoStatus = DESCONSIDERAR são removidas.
+table fPRs
+
+	/// Identificador único da PR.
+	column NumeroPR
+		dataType: string
+		displayFolder: 1. Identificação
+		summarizeBy: none
+		sourceColumn: NumeroPR
+
+	column Solicitante
+		dataType: string
+		displayFolder: 1. Identificação
+		summarizeBy: none
+		sourceColumn: Solicitante
+
+	column Area
+		dataType: string
+		displayFolder: 1. Identificação
+		summarizeBy: none
+		sourceColumn: Area
+
+	column Fornecedor
+		dataType: string
+		displayFolder: 1. Identificação
+		summarizeBy: none
+		sourceColumn: Fornecedor
+
+	/// Texto de status como veio da base.
+	column Status
+		dataType: string
+		displayFolder: 2. Situação
+		summarizeBy: none
+		sourceColumn: Status
+
+	column EtapaAtual
+		dataType: string
+		displayFolder: 2. Situação
+		summarizeBy: none
+		sourceColumn: EtapaAtual
+
+	column ResponsavelAtual
+		dataType: string
+		displayFolder: 2. Situação
+		summarizeBy: none
+		sourceColumn: ResponsavelAtual
+
+	column MotivoPendencia
+		dataType: string
+		displayFolder: 2. Situação
+		summarizeBy: none
+		sourceColumn: MotivoPendencia
+
+	/// Grupo do status conforme tblCfgStatus (ABERTA, PAUSA, CONCLUIDA) ou "(não mapeado)".
+	column GrupoStatus
+		dataType: string
+		displayFolder: 2. Situação
+		summarizeBy: none
+		sourceColumn: GrupoStatus
+
+	/// Código técnico gerado por fnClassificarPR. Usado nas medidas e na formatação.
+	column CodigoSituacao
+		dataType: string
+		isHidden
+		displayFolder: 2. Situação
+		summarizeBy: none
+		sourceColumn: CodigoSituacao
+
+	/// Classificação automática da PR (rótulo definido em tblCfgSituacoes).
+	column Situacao
+		dataType: string
+		displayFolder: 2. Situação
+		summarizeBy: none
+		sourceColumn: Situacao
+		sortByColumn: OrdemSituacao
+
+	column OrdemSituacao
+		dataType: int64
+		isHidden
+		formatString: 0
+		displayFolder: 2. Situação
+		summarizeBy: none
+		sourceColumn: OrdemSituacao
+
+	/// "Sim" quando a situação representa um gargalo ativo (tblCfgSituacoes).
+	column ContaComoGargalo
+		dataType: string
+		displayFolder: 2. Situação
+		summarizeBy: none
+		sourceColumn: ContaComoGargalo
+
+	/// "Aberta" ou "Concluída".
+	column SituacaoGeral
+		dataType: string
+		displayFolder: 2. Situação
+		summarizeBy: none
+		sourceColumn: SituacaoGeral
+
+	column DataAbertura
+		dataType: dateTime
+		formatString: dd/mm/yyyy
+		displayFolder: 3. Datas
+		summarizeBy: none
+		sourceColumn: DataAbertura
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column DataConclusao
+		dataType: dateTime
+		formatString: dd/mm/yyyy
+		displayFolder: 3. Datas
+		summarizeBy: none
+		sourceColumn: DataConclusao
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column DataUltimaAtualizacao
+		dataType: dateTime
+		formatString: dd/mm/yyyy
+		displayFolder: 3. Datas
+		summarizeBy: none
+		sourceColumn: DataUltimaAtualizacao
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	/// Somente PRs abertas: DataReferenciaCalculo - DataAbertura. Vazio para concluídas.
+	column DiasEmAberto
+		dataType: int64
+		formatString: #,0
+		displayFolder: 4. Tempo
+		summarizeBy: none
+		sourceColumn: DiasEmAberto
+
+	/// Somente PRs concluídas: DataConclusao - DataAbertura.
+	column DiasAteConclusao
+		dataType: int64
+		formatString: #,0
+		displayFolder: 4. Tempo
+		summarizeBy: none
+		sourceColumn: DiasAteConclusao
+
+	/// Somente PRs abertas: DataReferenciaCalculo - DataUltimaAtualizacao.
+	column DiasSemAtualizacao
+		dataType: int64
+		formatString: #,0
+		displayFolder: 4. Tempo
+		summarizeBy: none
+		sourceColumn: DiasSemAtualizacao
+
+	/// Faixa de dias em aberto (tblCfgFaixasDias). Vazio para concluídas.
+	column FaixaDias
+		dataType: string
+		displayFolder: 4. Tempo
+		summarizeBy: none
+		sourceColumn: FaixaDias
+		sortByColumn: OrdemFaixa
+
+	column OrdemFaixa
+		dataType: int64
+		isHidden
+		formatString: 0
+		displayFolder: 4. Tempo
+		summarizeBy: none
+		sourceColumn: OrdemFaixa
+
+	/// NORMAL, ATENCAO ou CRITICO, conforme a faixa de dias.
+	column NivelAlerta
+		dataType: string
+		isHidden
+		displayFolder: 4. Tempo
+		summarizeBy: none
+		sourceColumn: NivelAlerta
+
+	partition fPRs = m
+		mode: import
+		queryGroup: '4. Tabelas do Modelo'
+		source =
+				let
+					// 1) Origem: tabela tblPRs do arquivo definido no parâmetro CaminhoArquivoBase
+					Origem = ArquivoBase{[Item = "tblPRs", Kind = "Table"]}[Data],
+
+					// 2) Cabeçalhos alternativos (tblCfgColunas) e garantia de todas as colunas esperadas
+					NomesOrigem = Table.ColumnNames(Origem),
+					Apelidos = List.Select(
+						List.Zip({cfgColunas[ColunaNaBase], cfgColunas[ColunaPadrao]}),
+						each List.Contains(NomesOrigem, _{0}) and not List.Contains(NomesOrigem, _{1})
+					),
+					Renomeado = Table.RenameColumns(Origem, Apelidos, MissingField.Ignore),
+					ColunasEsperadas = {
+						"NumeroPR", "DataAbertura", "Solicitante", "Area", "Fornecedor", "Status",
+						"EtapaAtual", "ResponsavelAtual", "MotivoPendencia", "DataUltimaAtualizacao", "DataConclusao"
+					},
+					Selecionado = Table.SelectColumns(Renomeado, ColunasEsperadas, MissingField.UseNull),
+
+					// 3) Limpeza de textos e conversão de datas
+					ColunasTexto = {"NumeroPR", "Solicitante", "Area", "Fornecedor", "Status", "EtapaAtual", "ResponsavelAtual", "MotivoPendencia"},
+					TextoLimpo = Table.TransformColumns(Selecionado, List.Transform(ColunasTexto, each {_, fnLimparTexto, type nullable text})),
+					ColunasData = {"DataAbertura", "DataUltimaAtualizacao", "DataConclusao"},
+					Datas = Table.TransformColumns(TextoLimpo, List.Transform(ColunasData, each {_, fnParaData, type nullable date})),
+					ComNumero = Table.SelectRows(Datas, each [NumeroPR] <> null),
+
+					// 4) Chaves normalizadas e junção com as tabelas de configuração
+					Chaves = Table.AddColumn(
+						Table.AddColumn(
+							Table.AddColumn(ComNumero, "_kStatus", each fnChave([Status]), type nullable text),
+							"_kEtapa", each fnChave([EtapaAtual]), type nullable text),
+						"_kResp", each fnChave([ResponsavelAtual]), type nullable text),
+					JStatus = Table.NestedJoin(Chaves, {"_kStatus"}, cfgStatus, {"Chave"}, "_st", JoinKind.LeftOuter),
+					XStatus = Table.ExpandTableColumn(JStatus, "_st", {"GrupoStatus"}, {"GrupoStatus"}),
+					JEtapa = Table.NestedJoin(XStatus, {"_kEtapa"}, cfgEtapas, {"Chave"}, "_et", JoinKind.LeftOuter),
+					XEtapa = Table.ExpandTableColumn(JEtapa, "_et", {"Categoria"}, {"CategoriaEtapa"}),
+					JResp = Table.NestedJoin(XEtapa, {"_kResp"}, cfgResponsaveis, {"Chave"}, "_rp", JoinKind.LeftOuter),
+					XResp = Table.ExpandTableColumn(JResp, "_rp", {"Categoria"}, {"CategoriaResponsavel"}),
+
+					// 5) Remove PRs que não devem aparecer no painel (ex.: canceladas)
+					Considerados = Table.SelectRows(XResp, each [GrupoStatus] <> "DESCONSIDERAR"),
+
+					// 6) Classificação (regra única em fnClassificarPR) + rótulos de tblCfgSituacoes
+					Classificado = Table.AddColumn(
+						Considerados, "CodigoSituacao",
+						each fnClassificarPR([GrupoStatus], [CategoriaEtapa], [CategoriaResponsavel], [DataConclusao], [_kResp], fnChave([Fornecedor])),
+						type text),
+					JSit = Table.NestedJoin(Classificado, {"CodigoSituacao"}, cfgSituacoes, {"Codigo"}, "_si", JoinKind.LeftOuter),
+					XSit = Table.ExpandTableColumn(JSit, "_si", {"Situacao", "Ordem", "ContaComoGargalo"}, {"_Situacao", "_Ordem", "_Gargalo"}),
+					Rotulos = Table.AddColumn(
+						Table.AddColumn(
+							Table.AddColumn(XSit, "Situacao", each if [_Situacao] = null then [CodigoSituacao] else [_Situacao], type text),
+							"OrdemSituacao", each if [_Ordem] = null then 99 else [_Ordem], Int64.Type),
+						"ContaComoGargalo", each if [_Gargalo] = null then "Não" else [_Gargalo], type text),
+					Geral = Table.AddColumn(Rotulos, "SituacaoGeral", each if [CodigoSituacao] = "CONCLUIDA" then "Concluída" else "Aberta", type text),
+
+					// 7) Tempos (em dias corridos)
+					DataRef = DataReferenciaCalculo,
+					DiasAberto = Table.AddColumn(Geral, "DiasEmAberto",
+						each if [SituacaoGeral] = "Aberta" and [DataAbertura] <> null
+							 then List.Max({0, Duration.Days(DataRef - [DataAbertura])}) else null,
+						Int64.Type),
+					DiasConclusao = Table.AddColumn(DiasAberto, "DiasAteConclusao",
+						each if [SituacaoGeral] = "Concluída" and [DataConclusao] <> null and [DataAbertura] <> null
+							 then List.Max({0, Duration.Days([DataConclusao] - [DataAbertura])}) else null,
+						Int64.Type),
+					DiasParado = Table.AddColumn(DiasConclusao, "DiasSemAtualizacao",
+						each if [SituacaoGeral] = "Aberta" and [DataUltimaAtualizacao] <> null
+							 then List.Max({0, Duration.Days(DataRef - [DataUltimaAtualizacao])}) else null,
+						Int64.Type),
+
+					// 8) Faixa de dias em aberto (tblCfgFaixasDias)
+					Faixas = cfgFaixasDias,
+					BuscarFaixa = (dias as nullable number) as nullable record =>
+						if dias = null then null
+						else
+							let
+								Encontradas = Table.SelectRows(Faixas, each dias >= [DiasMin] and ([DiasMax] = null or dias <= [DiasMax]))
+							in
+								if Table.IsEmpty(Encontradas) then null else Encontradas{0},
+					ComFaixa = Table.AddColumn(DiasParado, "_fx", each BuscarFaixa([DiasEmAberto])),
+					XFaixa = Table.ExpandRecordColumn(ComFaixa, "_fx", {"Faixa", "Ordem", "Nivel"}, {"FaixaDias", "OrdemFaixa", "NivelAlerta"}),
+
+					// 9) Rótulos para campos vazios (evita "(Em branco)" nos filtros e gráficos)
+					Vazios = List.Accumulate(
+						{
+							{"Solicitante", "(não informado)"}, {"Area", "(não informada)"}, {"Fornecedor", "(não definido)"},
+							{"Status", "(não informado)"}, {"EtapaAtual", "(não informada)"},
+							{"ResponsavelAtual", "(não informado)"}, {"GrupoStatus", "(não mapeado)"}
+						},
+						XFaixa,
+						(tabela, par) => Table.ReplaceValue(tabela, null, par{1}, Replacer.ReplaceValue, {par{0}})
+					),
+
+					// 10) Seleção e tipagem final
+					Final = Table.SelectColumns(Vazios, {
+						"NumeroPR", "Solicitante", "Area", "Fornecedor", "Status", "EtapaAtual", "ResponsavelAtual",
+						"MotivoPendencia", "GrupoStatus", "CodigoSituacao", "Situacao", "OrdemSituacao", "ContaComoGargalo",
+						"SituacaoGeral", "DataAbertura", "DataConclusao", "DataUltimaAtualizacao", "DiasEmAberto",
+						"DiasAteConclusao", "DiasSemAtualizacao", "FaixaDias", "OrdemFaixa", "NivelAlerta"
+					}),
+					Tipado = Table.TransformColumnTypes(Final, {
+						{"NumeroPR", type text}, {"Solicitante", type text}, {"Area", type text}, {"Fornecedor", type text},
+						{"Status", type text}, {"EtapaAtual", type text}, {"ResponsavelAtual", type text},
+						{"MotivoPendencia", type text}, {"GrupoStatus", type text}, {"CodigoSituacao", type text},
+						{"Situacao", type text}, {"OrdemSituacao", Int64.Type}, {"ContaComoGargalo", type text},
+						{"SituacaoGeral", type text}, {"DataAbertura", type date}, {"DataConclusao", type date},
+						{"DataUltimaAtualizacao", type date}, {"DiasEmAberto", Int64.Type}, {"DiasAteConclusao", Int64.Type},
+						{"DiasSemAtualizacao", Int64.Type}, {"FaixaDias", type text}, {"OrdemFaixa", Int64.Type},
+						{"NivelAlerta", type text}
+					})
+				in
+					Tipado
+
+	annotation PBI_ResultType = Table
